@@ -1,0 +1,17 @@
+bm25s==0.3.17
+bricklayer-sdk==0.1.0
+cython==3.3.2
+dracopy==2.2.0
+fastapi==0.168.4
+highspy==1.16.1
+httpx==0.29.0
+numpy==2.5.5
+pillow==13.0.0
+pytest==9.2.0
+python-fcl==0.7.0.11
+python-multipart==0.0.37
+pyyaml==6.0.5
+pyzmq==27.3.0
+scipy==1.18.1
+trimesh==5.2.6
+uvicorn[standard]==0.58.0

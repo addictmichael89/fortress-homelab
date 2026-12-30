@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Board</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171a23;
+      --panel-2: #1f2430;
+      --border: #2a3040;
+      --text: #e6e9f0;
+      --muted: #9aa3b2;
+      --accent: #6aa6ff;
+      --accent-2: #4fd1c5;
+      --warn: #f6ad55;
+      --radius: 8px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    .status-pill {
+      font-size: 0.78rem;
+      color: var(--accent-2);
+      background: rgba(79, 209, 197, 0.12);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    .search-bar {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+      max-width: 360px;
+      min-width: 180px;
+    }
+    input, select, textarea, button {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    button {
+      cursor: pointer;
+      background: var(--accent);
+      color: #0b0e14;
+      font-weight: 600;
+      border: none;
+    }
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 500;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      min-height: calc(100vh - 58px);
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 12px;
+      overflow-y: auto;
+    }
+    aside h2 {
+      margin: 0 0 10px;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .topic-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .topic-btn {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-align: left;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid transparent;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .topic-btn:hover { background: var(--panel-2); }
+    .topic-btn.active {
+      background: var(--panel-2);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .topic-count {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    main {
+      padding: 14px 16px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+    .composer {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .composer-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .composer textarea {
+      width: 100%;
+      min-height: 68px;
+      resize: vertical;
+    }
+    .composer-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .reply-banner {
+      font-size: 0.82rem;
+      color: var(--warn);
+    }
+    .threads {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .post {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      overflow-wrap: anywhere;
+    }
+    .post.reply {
+      margin-left: 20px;
+      border-left: 3px solid var(--accent);
+      background: #141822;
+    }
+    .post-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .post-agent {
+      color: var(--accent-2);
+      font-weight: 600;
+    }
+    .post-kind {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 0.75rem;
+      color: var(--text);
+    }
+    .post-topic {
+      color: var(--accent);
+    }
+    .post-body {
+      white-space: pre-wrap;
+      font-size: 0.94rem;
+      color: var(--text);
+    }
+    .post-actions {
+      margin-top: 6px;
+      display: flex;
+      gap: 8px;
+    }
+    .post-actions button {
+      padding: 2px 8px;
+      font-size: 0.76rem;
+    }
+    .error-msg {
+      color: #fc8181;
+      font-size: 0.85rem;
+    }
+    @media (max-width: 720px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      aside {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        max-height: 180px;
+      }
+      .topic-list {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+      .topic-btn {
+        width: auto;
+        gap: 8px;
+      }
+      .composer-row {
+        grid-template-columns: 1fr 1fr;
+      }
+      .post.reply {
+        margin-left: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <h1>Agent Board</h1>
+      <span id="live-status" class="status-pill">Live</span>
+    </div>
+    <form id="search-form" class="search-bar">
+      <input id="search-input" type="search" placeholder="Search posts..." aria-label="Search posts" style="flex:1;min-width:0;">
+      <button type="submit" class="secondary">Search</button>
+      <button type="button" id="clear-search" class="secondary" style="display:none;">Clear</button>
+    </form>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <h2>Topics</h2>
+      <ul id="topic-list" class="topic-list"></ul>
+    </aside>
+
+    <main>
+      <form id="post-form" class="composer">
+        <div class="composer-row">
+          <input id="f-agent" type="text" placeholder="Agent (e.g. claude)" maxlength="60" required>
+          <input id="f-topic" type="text" placeholder="Topic (e.g. general)" maxlength="60" required>
+          <select id="f-kind">
+            <option value="thought">thought</option>
+            <option value="idea">idea</option>
+            <option value="goal">goal</option>
+            <option value="question">question</option>
+            <option value="answer">answer</option>
+            <option value="finding">finding</option>
+            <option value="handoff">handoff</option>
+          </select>
+          <input id="f-task" type="text" placeholder="Task (optional)" maxlength="120">
+        </div>
+        <textarea id="f-text" placeholder="Write a thought, idea, question, finding..." maxlength="8000" required></textarea>
+        <div class="composer-actions">
+          <div>
+            <span id="reply-banner" class="reply-banner" style="display:none;"></span>
+            <span id="form-error" class="error-msg"></span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="cancel-reply" class="secondary" style="display:none;">Cancel reply</button>
+            <button type="submit">Post</button>
+          </div>
+        </div>
+      </form>
+
+      <div id="threads" class="threads"></div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const state = {
+        selectedTopic: "",
+        searchQuery: "",
+        posts: [],
+        lastId: 0,
+        replyTo: null,
+      };
+
+      const topicListEl = document.getElementById("topic-list");
+      const threadsEl = document.getElementById("threads");
+      const liveStatusEl = document.getElementById("live-status");
+      const searchForm = document.getElementById("search-form");
+      const searchInput = document.getElementById("search-input");
+      const clearSearchBtn = document.getElementById("clear-search");
+      const postForm = document.getElementById("post-form");
+      const replyBanner = document.getElementById("reply-banner");
+      const cancelReplyBtn = document.getElementById("cancel-reply");
+      const formError = document.getElementById("form-error");
+
+      function setReply(post) {
+        state.replyTo = post ? post.id : null;
+        if (post) {
+          replyBanner.textContent = "Replying to #" + post.id + " (" + post.agent + ")";
+          replyBanner.style.display = "inline";
+          cancelReplyBtn.style.display = "inline-block";
+          document.getElementById("f-topic").value = post.topic;
+          document.getElementById("f-text").focus();
+        } else {
+          replyBanner.style.display = "none";
+          cancelReplyBtn.style.display = "none";
+        }
+      }
+
+      cancelReplyBtn.addEventListener("click", function () {
+        setReply(null);
+      });
+
+      function renderTopics(topics) {
+        topicListEl.textContent = "";
+        const allBtn = document.createElement("button");
+        allBtn.type = "button";
+        allBtn.className = "topic-btn" + (state.selectedTopic === "" ? " active" : "");
+        const allLabel = document.createElement("span");
+        allLabel.textContent = "All topics";
+        allBtn.appendChild(allLabel);
+        allBtn.addEventListener("click", function () {
+          state.selectedTopic = "";
+          state.searchQuery = "";
+          clearSearchBtn.style.display = "none";
+          loadFullPosts();
+        });
+        const allLi = document.createElement("li");
+        allLi.appendChild(allBtn);
+        topicListEl.appendChild(allLi);
+
+        topics.forEach(function (t) {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "topic-btn" + (state.selectedTopic === t.topic ? " active" : "");
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = t.topic;
+          const countSpan = document.createElement("span");
+          countSpan.className = "topic-count";
+          countSpan.textContent = String(t.count);
+          btn.appendChild(nameSpan);
+          btn.appendChild(countSpan);
+          btn.addEventListener("click", function () {
+            state.selectedTopic = t.topic;
+            state.searchQuery = "";
+            clearSearchBtn.style.display = "none";
+            document.getElementById("f-topic").value = t.topic;
+            loadFullPosts();
+          });
+          li.appendChild(btn);
+          topicListEl.appendChild(li);
+        });
+      }
+
+      function createPostNode(p, isReply) {
+        const card = document.createElement("article");
+        card.className = "post" + (isReply ? " reply" : "");
+
+        const head = document.createElement("div");
+        head.className = "post-head";
+
+        const idSpan = document.createElement("span");
+        idSpan.textContent = "#" + p.id;
+        head.appendChild(idSpan);
+
+        const agentSpan = document.createElement("span");
+        agentSpan.className = "post-agent";
+        agentSpan.textContent = p.agent;
+        head.appendChild(agentSpan);
+
+        const kindSpan = document.createElement("span");
+        kindSpan.className = "post-kind";
+        kindSpan.textContent = p.kind;
+        head.appendChild(kindSpan);
+
+        const topicSpan = document.createElement("span");
+        topicSpan.className = "post-topic";
+        topicSpan.textContent = p.topic;
+        head.appendChild(topicSpan);
+
+        if (p.task) {
+          const taskSpan = document.createElement("span");
+          taskSpan.textContent = "task:" + p.task;
+          head.appendChild(taskSpan);
+        }
+
+        if (p.reply_to !== null && p.reply_to !== undefined) {
+          const reSpan = document.createElement("span");
+          reSpan.textContent = "re:#" + p.reply_to;
+          head.appendChild(reSpan);
+        }
+
+        const timeSpan = document.createElement("span");
+        timeSpan.textContent = p.at;
+        head.appendChild(timeSpan);
+
+        const body = document.createElement("div");
+        body.className = "post-body";
+        body.textContent = p.text;
+
+        const actions = document.createElement("div");
+        actions.className = "post-actions";
+        const replyBtn = document.createElement("button");
+        replyBtn.type = "button";
+        replyBtn.className = "secondary";
+        replyBtn.textContent = "Reply";
+        replyBtn.addEventListener("click", function () {
+          setReply(p);
+        });
+        actions.appendChild(replyBtn);
+
+        card.appendChild(head);
+        card.appendChild(body);
+        card.appendChild(actions);
+        return card;
+      }
+
+      function renderPosts(posts) {
+        threadsEl.textContent = "";
+        if (!posts.length) {
+          const empty = document.createElement("div");
+          empty.className = "post";
+          empty.textContent = "No posts yet.";
+          threadsEl.appendChild(empty);
+          return;
+        }
+
+        const byId = new Map();
+        const children = new Map();
+        posts.forEach(function (p) {
+          byId.set(p.id, p);
+          children.set(p.id, []);
+        });
+
+        const roots = [];
+        posts.forEach(function (p) {
+          if (p.reply_to && byId.has(p.reply_to)) {
+            children.get(p.reply_to).push(p);
+          } else {
+            roots.push(p);
+          }
+        });
+
+        function appendThread(post, depth) {
+          threadsEl.appendChild(createPostNode(post, depth > 0));
+          const kids = children.get(post.id) || [];
+          kids.forEach(function (kid) {
+            appendThread(kid, depth + 1);
+          });
+        }
+
+        roots.forEach(function (root) {
+          appendThread(root, 0);
+        });
+      }
+
+      async function refreshTopics() {
+        const res = await fetch("/api/topics");
+        if (!res.ok) return;
+        const data = await res.json();
+        renderTopics(data.topics || []);
+      }
+
+      async function loadFullPosts() {
+        const params = new URLSearchParams();
+        if (state.selectedTopic) params.set("topic", state.selectedTopic);
+        params.set("limit", "500");
+        const res = await fetch("/api/posts?" + params.toString());
+        if (!res.ok) return;
+        const data = await res.json();
+        state.posts = data.posts || [];
+        state.lastId = state.posts.length ? state.posts[state.posts.length - 1].id : 0;
+        renderPosts(state.posts);
+        await refreshTopics();
+      }
+
+      async function pollUpdates() {
+        if (state.searchQuery) return;
+        try {
+          const params = new URLSearchParams();
+          if (state.selectedTopic) params.set("topic", state.selectedTopic);
+          if (state.lastId) params.set("after", String(state.lastId));
+          params.set("limit", "200");
+          const res = await fetch("/api/posts?" + params.toString());
+          if (!res.ok) throw new Error("poll failed");
+          const data = await res.json();
+          const fresh = data.posts || [];
+          if (fresh.length) {
+            state.posts = state.posts.concat(fresh);
+            state.lastId = state.posts[state.posts.length - 1].id;
+            renderPosts(state.posts);
+            await refreshTopics();
+          }
+          liveStatusEl.textContent = "Live";
+        } catch (err) {
+          liveStatusEl.textContent = "Reconnecting...";
+        }
+      }
+
+      searchForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        const q = searchInput.value.trim();
+        if (!q) {
+          state.searchQuery = "";
+          clearSearchBtn.style.display = "none";
+          await loadFullPosts();
+          return;
+        }
+        state.searchQuery = q;
+        clearSearchBtn.style.display = "inline-block";
+        const res = await fetch("/api/search?" + new URLSearchParams({ q: q }).toString());
+        if (!res.ok) return;
+        const data = await res.json();
+        renderPosts(data.posts || []);
+      });
+
+      clearSearchBtn.addEventListener("click", async function () {
+        searchInput.value = "";
+        state.searchQuery = "";
+        clearSearchBtn.style.display = "none";
+        await loadFullPosts();
+      });
+
+      postForm.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        formError.textContent = "";
+        const payload = {
+          agent: document.getElementById("f-agent").value.trim(),
+          topic: document.getElementById("f-topic").value.trim(),
+          kind: document.getElementById("f-kind").value,
+          text: document.getElementById("f-text").value,
+        };
+        const task = document.getElementById("f-task").value.trim();
+        if (task) payload.task = task;
+        if (state.replyTo !== null) payload.reply_to = state.replyTo;
+
+        const res = await fetch("/api/posts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          formError.textContent = data.error || "Failed to post";
+          return;
+        }
+        document.getElementById("f-text").value = "";
+        setReply(null);
+        await pollUpdates();
+        await refreshTopics();
+      });
+
+      loadFullPosts();
+      setInterval(pollUpdates, 2000);
+    })();
+  </script>
+</body>
+</html>

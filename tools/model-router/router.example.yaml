@@ -1,0 +1,16 @@
+# Copy to router.yaml. Two boxes, two tiers. Any OpenAI-compatible server works (llama.cpp, vLLM, Ollama, LM Studio).
+box: router
+boxes:
+  big-box:
+    lan_ip: 192.0.2.10      # put your own address here
+  laptop:
+    lan_ip: 192.0.2.11
+    only_tiers: [fast]      # optional: keep a box for certain jobs
+tiers:
+  brain:
+    endpoints:
+      - {box: big-box, model: my-big-model, endpoint: "http://192.0.2.10:8000/v1", slots_total: 4, tier_order: 0}
+  fast:
+    endpoints:
+      - {box: laptop, model: my-small-model, endpoint: "http://192.0.2.11:8000/v1", slots_total: 2, tier_order: 0}
+      - {box: big-box, model: my-big-model, endpoint: "http://192.0.2.10:8000/v1", slots_total: 4, tier_order: 1, degraded: true}

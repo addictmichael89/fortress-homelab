@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""clean-guard: sweep up what AI agents leave lying around. It moves files, it never deletes them.
+
+What counts as clutter (only when older than 2 hours, not open in any program, not named in systemd or cron):
+  - backup copies beside real files: *.bak*, *.orig, *.old, *~, *.before-*
+  - new loose files at the top of your home folder that were not there on the first run
+New folders at the top of home are only reported.
+
+  clean-guard              show what it would move (this is the default)
+  clean-guard --apply      move it to ~/.agent-scratch/unsorted/<date>/ and write undo.sh there
+  clean-guard --init       take a fresh picture of what belongs at the top of home
+
+More places to sweep: CLEAN_GUARD_ROOTS=/srv/code:/opt/stuff
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+SCRATCH = HOME / ".agent-scratch"
+BASELINE = SCRATCH / ".guard" / "home_baseline.json"
+MIN_AGE = 2 * 3600
+MAX_DEPTH = 7
+BACKUP_RE = re.compile(r"(\.bak([._-].*)?|\.orig|\.old|~|\.before-[A-Za-z0-9._-]+)$")
+SKIP_DIRS = {"node_modules", "venv", "site-packages", "__pycache__", "Archive", "Backups", "backups", "backup",
+             "data", "datasets", "models", "steamapps", "snap", "Games", "logs", "log", "cache"}
+ALLOW_TOP = {"AGENTS.md", "CLAUDE.md", "GEMINI.md", "README.md"}
+
+
+def sh(cmd):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def open_files():
+    """Paths any running program has open right now (Linux)."""
+    found = set()
+    if not os.path.isdir("/proc"):
+        return found
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    found.add(os.readlink(f"/proc/{pid}/fd/{fd}"))
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return found
+
+
+def named_in_jobs():
+    """Text of every systemd unit and crontab line that starts something."""
+    want = "grep -E '^(Exec|WorkingDirectory|EnvironmentFile)'"
+    return sh(f"systemctl cat --all '*' 2>/dev/null | {want}; systemctl --user cat '*' 2>/dev/null | {want}; crontab -l 2>/dev/null")
+
+
+def top_of_home():
+    return sorted(p.name for p in HOME.iterdir() if not p.name.startswith("."))
+
+
+def find_clutter(baseline):
+    now, busy, jobs = time.time(), open_files(), named_in_jobs()
+
+    def eligible(p):
+        try:
+            st = p.lstat()
+        except OSError:
+            return False
+        return (now - st.st_mtime > MIN_AGE and not p.is_symlink() and str(p) not in busy and str(p) not in jobs
+                and "\t" not in str(p) and "\n" not in str(p))
+
+    moves, new_dirs = {}, []
+    for name in top_of_home():
+        p = HOME / name
+        if name in baseline or name in ALLOW_TOP:
+            continue
+        if p.is_dir():
+            new_dirs.append(name)
+        elif eligible(p):
+            moves[p] = "loose file in home"
+
+    extra = [Path(r) for r in os.environ.get("CLEAN_GUARD_ROOTS", "").split(":") if r]
+    for root in [HOME, *extra]:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
+            if len(Path(dirpath).relative_to(root).parts) >= MAX_DEPTH:
+                dirnames[:] = []
+            for f in filenames:
+                p = Path(dirpath) / f
+                if BACKUP_RE.search(f) and eligible(p):
+                    moves[p] = "backup beside real file"
+    return moves, new_dirs
+
+
+def sweep(moves):
+    """Move everything, write down where it went, and write the script that puts it back."""
+    out = SCRATCH / "unsorted" / time.strftime("%Y-%m-%d")
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = out / "MANIFEST.tsv"
+    done = []
+    for p, why in moves.items():
+        dst = out / "files" / str(p).lstrip("/")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        n = 2
+        while dst.exists():
+            dst = dst.with_name(f"{p.name}.{n}")
+            n += 1
+        try:
+            shutil.move(str(p), str(dst))
+        except OSError as err:
+            print(f"left alone, could not move: {p} ({err})")
+            continue
+        with manifest.open("a", encoding="utf-8") as m:
+            m.write(f"{p}\t{dst}\t{why}\n")
+        done.append(p)
+    lines = ["#!/bin/bash", "# Puts back everything moved on this day. Never overwrites a file.", "set -u"]
+    if manifest.exists():
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            src, dst, _ = line.split("\t")
+            lines.append(f"[ -e {shlex.quote(src)} ] || mv -n {shlex.quote(dst)} {shlex.quote(src)}")
+    undo = out / "undo.sh"
+    undo.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    undo.chmod(0o755)
+    return done, undo
+
+
+def main(args):
+    if "-h" in args or "--help" in args:
+        print(__doc__)
+        return 0
+    unknown = set(args) - {"--apply", "--init"}
+    if unknown:
+        print(f"unknown option: {' '.join(sorted(unknown))}", file=sys.stderr)
+        return 2
+    if "--init" in args or not BASELINE.exists():
+        BASELINE.parent.mkdir(parents=True, exist_ok=True)
+        BASELINE.write_text(json.dumps(top_of_home()), encoding="utf-8")
+        print(f"baseline saved: {len(top_of_home())} things belong at the top of home")
+        if "--init" in args:
+            return 0
+    moves, new_dirs = find_clutter(set(json.loads(BASELINE.read_text(encoding="utf-8"))))
+    for d in new_dirs:
+        print(f"new folder in home (not moved): {d}")
+    if "--apply" not in args:
+        for p, why in moves.items():
+            print(f"would move: {why:<24} {p}")
+        print(f"{len(moves)} file(s). Nothing was touched. Add --apply to move them.")
+        return 0
+    if not moves:
+        print("clean")
+        return 0
+    done, undo = sweep(moves)
+    print(f"moved {len(done)} file(s). Undo: {undo}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

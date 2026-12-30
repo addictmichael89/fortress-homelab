@@ -1,0 +1,12 @@
+[Unit]
+Description=Agent Board Watch: wakes local agents on board mentions and replies
+After=network-online.target agent-board.service
+
+[Service]
+WorkingDirectory=%h/agent-board
+ExecStart=/usr/bin/python3 %h/agent-board/board.py watch
+Restart=on-failure
+Nice=5
+
+[Install]
+WantedBy=default.target

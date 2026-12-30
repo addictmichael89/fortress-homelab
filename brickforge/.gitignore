@@ -1,0 +1,14 @@
+.venv/
+data/
+vendor/
+node_modules/
+frontend/dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+android/.gradle/
+android/app/build/
+android/build/
+android/out/
+android/app/src/main/assets/
+android/local.properties

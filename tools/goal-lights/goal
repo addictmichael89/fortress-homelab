@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""goal: goal lights that only go green with proof. One JSON file, no dependencies.
+
+  goal list [--open]
+  goal add <id> "<group>" "<title>" "<done when>"
+  goal <id> <todo|in_progress|blocked|done> ["note"] [--evidence PATH_OR_URL]
+  goal flag <id> <do|approve|review|test> "what a human needs to do" [--link URL]
+  goal unflag <id>
+  goal flags
+  goal archive <id> [--reason "why"]
+  goal validate
+
+'done' without evidence, or with an evidence file that is not there, shows NOT PROVEN instead of DONE.
+Goals live in $GOALS_FILE, or ./GOALS.json. The first 'add' makes the file.
+"""
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+F = Path(os.environ.get("GOALS_FILE") or "GOALS.json").expanduser()
+STATES = ("todo", "in_progress", "blocked", "done")
+NEEDS_KINDS = ("do", "approve", "review", "test")
+WORDS = {"list", "add", "flag", "unflag", "flags", "archive", "validate"}
+
+
+def load():
+    if not F.exists():
+        return {"goals": []}
+    return json.loads(F.read_text(encoding="utf-8"))
+
+
+def save(d):
+    tmp = F.with_name(F.name + ".tmp")
+    tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(F)
+
+
+def evidence_exists(ev):
+    """A link counts as is. A path has to be there, measured from the goals file's folder."""
+    ev = (ev or "").strip()
+    if not ev:
+        return False
+    if re.match(r"https?://", ev):
+        return True
+    return (F.resolve().parent / Path(ev).expanduser()).exists()
+
+
+def light(g):
+    if g["status"] == "done":
+        return "DONE" if evidence_exists(g.get("evidence")) else "NOT PROVEN"
+    return {"in_progress": "WORKING", "blocked": "BLOCKED"}.get(g["status"], "TO DO")
+
+
+def take(rest, name):
+    """Pull '--name value' out of the arguments. Returns (value or None, what is left)."""
+    if name not in rest:
+        return None, rest
+    i = rest.index(name)
+    return (rest[i + 1] if i + 1 < len(rest) else ""), rest[:i] + rest[i + 2:]
+
+
+def fail(text):
+    print(text, file=sys.stderr)
+    return 2
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    d = load()
+    goals = d["goals"]
+    by_id = {g["id"]: g for g in goals}
+    cmd = a[0]
+
+    if cmd == "list":
+        for g in goals:
+            if "--open" in a and light(g) == "DONE":
+                continue
+            flag = f"  << needs you: {g['needs']['kind']}" if g.get("needs") else ""
+            print(f"{light(g):<11} {g['group']:<14} {g['id']:<20} {g['title']}{flag}")
+        return 0
+
+    if cmd == "flags":
+        for g in goals:
+            n = g.get("needs")
+            if n:
+                print(f"{n['kind']:<8} {g['id']:<20} {n['text']}" + (f"  [{n['link']}]" if n.get("link") else ""))
+        return 0
+
+    if cmd == "validate":
+        bad = [g["id"] for g in goals if g.get("status") not in STATES]
+        unproven = [g["id"] for g in goals if g.get("status") == "done" and light(g) != "DONE"]
+        for i in bad:
+            print(f"unknown status: {i}")
+        for i in unproven:
+            print(f"not proven: {i}")
+        print(f"{len(goals)} goals, {len(bad)} broken, {len(unproven)} done without proof")
+        return 1 if bad or unproven else 0
+
+    if cmd == "add":
+        if len(a) != 5:
+            return fail('usage: goal add <id> "<group>" "<title>" "<done when>"')
+        if a[1] in by_id or a[1] in WORDS:
+            return fail(f"'{a[1]}' is taken")
+        goals.append({"id": a[1], "group": a[2], "title": a[3], "done_when": a[4], "status": "todo",
+                      "note": "", "evidence": "", "updated": time.time()})
+        save(d)
+        print(f"added {a[1]}")
+        return 0
+
+    gid = (a[1] if len(a) > 1 else "") if cmd in WORDS else cmd
+    g = by_id.get(gid)
+    if not g:
+        return fail(f"no goal '{gid}'. Run: goal list")
+
+    if cmd == "flag":
+        link, rest = take(a[2:], "--link")
+        if len(rest) < 2 or rest[0] not in NEEDS_KINDS:
+            return fail(f'usage: goal flag <id> <{"|".join(NEEDS_KINDS)}> "what to do" [--link URL]')
+        g["needs"] = {"kind": rest[0], "text": " ".join(rest[1:]), "at": time.time()}
+        if link:
+            g["needs"]["link"] = link
+        save(d)
+        print(f"{gid}: flagged ({rest[0]})")
+        return 0
+
+    if cmd == "unflag":
+        g.pop("needs", None)
+        save(d)
+        print(f"{gid}: flag cleared")
+        return 0
+
+    if cmd == "archive":
+        reason, _ = take(a[2:], "--reason")
+        goals.remove(g)
+        d.setdefault("archived", []).append({**g, "archived_at": time.time(), "archived_reason": reason or ""})
+        save(d)
+        print(f"archived {gid}")
+        return 0
+
+    status = a[1] if len(a) > 1 else ""
+    if status not in STATES:
+        return fail(f"status must be one of: {', '.join(STATES)}")
+    evidence, rest = take(a[2:], "--evidence")
+    g["status"] = status
+    if rest:
+        g["note"] = " ".join(rest)
+    if evidence is not None:
+        g["evidence"] = evidence
+    if status == "done":
+        g.pop("needs", None)
+    g["updated"] = time.time()
+    save(d)
+    print(f"{gid}: {light(g)}")
+    if light(g) == "NOT PROVEN":
+        print("No proof found. Add --evidence with a file that exists, or a link.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
